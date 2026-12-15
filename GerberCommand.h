@@ -9,6 +9,11 @@ class CPart;
 class CRectangle;
 class CLayer;
 
+struct GerberCoordinates {
+    unsigned int operation = 0;
+    double x = 0, y = 0;
+};
+
 class CGerberCommand
 {
 protected:
@@ -17,7 +22,7 @@ public:
 	CGerberCommand();
 	CGerberCommand(CGerberState* pState);
 	virtual ~CGerberCommand();
-	static CGerberCommand* Create(CGerberParser* pParser, CGerberState* pState);
+	static CGerberCommand* Create(CGerberParser* pParser, CGerberState* pState, GerberCoordinates* coordinates = nullptr);
 	virtual void Render(CGerberRender* pRender, double dDeflate);
 	virtual void Inflate(CPart* pPart);
 	virtual void Inflate(CRectangle* pRect);
