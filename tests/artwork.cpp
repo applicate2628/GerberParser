@@ -52,6 +52,17 @@ int main(int argc, char **argv) {
     }
     const std::string header="%FSLAX46Y46*%\n%MOMM*%\n%ADD10O,1.2X1.8*%\nD10*\n";
     const std::string region="G36*\nX0Y0D02*\nX1Y0D01*\nX1Y1D01*\nX0Y0D01*\nG37*\n";
+    const std::string macro="%AMRotRect*\n0 Rectangle*\n21,1,$1,$2,0,0,$3*%\n";
+    const std::string flash="%ADD34RotRect,0.500000X0.550000X315.000000*%\nD34*\nX0Y0D03*\nM02*\n";
+    const auto rotated=ReadGerberArtwork("%TF.FileFunction,Copper,L2,Inr*%\n"+header+macro+flash);
+    if (rotated.size()!=1 || rotated[0].kind!=GerberMark::Rectangle ||
+        rotated[0].rotation_degrees!=315 || rotated[0].width!=0.5 ||
+        std::abs(rotated[0].height-.55)>1e-10) return 10;
+    for (const auto &bad:{std::string("%TF.FilePolarity,Negative*%\n")+macro,std::string{},
+                          std::string("%AMRotRect*\n21,0,$1,$2,0,0,$3*%\n")}) {
+        try { ReadGerberArtwork(header+bad+flash); return 11; }
+        catch(const std::invalid_argument &) {}
+    }
     auto marks=ReadGerberArtwork(header+"X1000000Y-2000000D03*\n%LPC*%\n"+region+"M02*\n");
     if(marks.size()!=2 || marks[0].kind!=GerberMark::Obround ||
        std::abs(marks[0].points[0].y+2)>1e-10 || std::abs(marks[0].height-1.8)>1e-10 ||

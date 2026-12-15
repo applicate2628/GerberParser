@@ -11,6 +11,7 @@ struct GerberMark {
     bool dark;
     double width, height;
     std::vector<Point> points;
+    double rotation_degrees{}; // Counterclockwise around the rectangle centre.
 };
 
 // Strict subset. Throws std::invalid_argument with line number on invalid or

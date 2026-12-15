@@ -54,3 +54,17 @@ Tests include diameter, signed endpoints, metric and inch units, tool reset,
 invalid motion and truncated slots. Plating here is the fixture designation.
 Only explicit decimal XY records and single straight G00/M15/G01/M16/G05
 slots are covered. No project mapping or fabrication acceptance is implied.
+
+## Four copper layers with X2 attributes
+
+Use the same installed-consumer command. Rebuild consumers after installing the
+new header and library together. Rectangle marks now carry a counterclockwise
+angle in degrees. The check includes a 315° flash and refuses negative file
+polarity, an undefined macro and a different exposure under the same macro name.
+
+The [OLIMEX P4 Gerbers](https://github.com/applicate2628/NablaPCB/tree/3c6a09b6698d8e0005475c69d059e077d2ecaea9/docs/manufacturing-reference-fixtures/esp32-p4-pc-revd/HARDWARE/ESP32-P4-PC-Rev.D/Gerbers)
+also ran through the [NablaPCB import test](https://github.com/applicate2628/NablaPCB/pull/137)
+on Wave. The four copper images yielded 4,479, 1,058, 669 and 4,251 operations.
+These inputs use positive polarity, one X2 record per line and a centred,
+dark RotRect macro comprising one primitive 21. General macro expressions,
+negative images and electrical reconstruction from attributes remain unsupported.

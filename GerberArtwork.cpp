@@ -1,6 +1,7 @@
 #include "GerberArtwork.h"
 #include "GerberParser.h"
 #include "GerberState.h"
+#include <locale>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -18,7 +19,9 @@ std::vector<GerberMark> ReadGerberArtwork(const std::string &source)
     static const std::regex define(R"(%ADD([1-9][0-9]{1,3})(C|R|O),[0-9]{1,4}(\.[0-9]{1,8})?(X[0-9]{1,4}(\.[0-9]{1,8})?)?\*%)");
     static const std::regex select(R"(D[1-9][0-9]{1,3}\*)");
     static const std::regex coord(R"(X[+-]?([0-9]{1,12})Y[+-]?([0-9]{1,12})D0[123]\*)");
-    struct Aperture { std::unique_ptr<CGerberAperature> owner; Mark::Kind kind; };
+    static const std::regex rotated(R"(%ADD([1-9][0-9]{1,3})RotRect,([0-9]{1,4}(?:\.[0-9]{1,8})?)X([0-9]{1,4}(?:\.[0-9]{1,8})?)X([+-]?[0-9]{1,3}(?:\.[0-9]{1,8})?)\*%)");
+    bool rotRect=false;
+    struct Aperture { std::unique_ptr<CGerberAperature> owner; Mark::Kind kind; double rotation{}; };
     std::map<unsigned, Aperture> apertures;
     CGerberParser parser;
     CGerberState state;
@@ -52,6 +55,19 @@ std::vector<GerberMark> ReadGerberArtwork(const std::string &source)
             if (line.find('*')!=line.size()-1 || line.find("TF.FilePolarity,Negative")!=std::string::npos)
                 fail("invalid comment or negative file polarity");
             continue;
+        }
+        // Attributes are metadata. Reject unknown functions that may change exposure.
+        if (line.compare(0,2,"%T")==0) {
+            if (line.size()<5 || line.find('*')!=line.size()-2 ||
+                line.find('%',1)!=line.size()-1) fail("invalid X2 record");
+            if (line=="%TF.FilePolarity,Positive*%" || line=="%TD*%" ||
+                line.compare(0,4,"%TD.")==0) continue;
+            const auto key=line.substr(0,line.find(','));
+            if (key=="%TF.GenerationSoftware" || key=="%TF.CreationDate" ||
+                key=="%TF.SameCoordinates" || key=="%TF.ProjectId" ||
+                key=="%TF.FileFunction" || key=="%TA.AperFunction" ||
+                key=="%TO.P" || key=="%TO.N" || key=="%TO.C") continue;
+            fail("unsupported X2 attribute or polarity");
         }
         std::smatch match;
         if (std::regex_match(line,match,format)) {
@@ -99,7 +115,7 @@ std::vector<GerberMark> ReadGerberArtwork(const std::string &source)
                     if (ap.kind!=Mark::Circle) fail("unsupported stroke aperture");
                     marks.push_back({Mark::Stroke,state.GetDark(),args[0],args[0],{current,end}});
                 } else if (op.operation==3) {
-                    marks.push_back({ap.kind,state.GetDark(),args[0],args.back(),{end}});
+                    marks.push_back({ap.kind,state.GetDark(),args[0],args.back(),{end},ap.rotation});
                 } else fail("missing operation");
             }
             current=end;
@@ -109,11 +125,36 @@ std::vector<GerberMark> ReadGerberArtwork(const std::string &source)
         if (region) fail("invalid region command");
         if (line=="M02*") { ended=true; continue; }
         if (line=="%LPD*%" || line=="%LPC*%") { decode(); continue; }
+        if (line=="%AMRotRect*") {
+            if (rotRect) fail("redefined rectangle macro");
+            // Only one dark, centred primitive 21. Do not trust the macro name.
+            while (std::getline(input,line)) {
+                if (!line.empty() && line.back()=='\r') line.pop_back();
+                if (++number>100000 || line.size()>1024) fail("excessive macro");
+                if (line.compare(0,2,"0 ")==0 && line.find('*')==line.size()-1 &&
+                    line.find('%')==std::string::npos) continue;
+                if (line!="21,1,$1,$2,0,0,$3*%") fail("unsupported rectangle macro");
+                rotRect=true;
+                break;
+            }
+            if (!rotRect) fail("unterminated rectangle macro");
+            continue;
+        }
+        double rotation=0;
+        if (std::regex_match(line,match,rotated)) {
+            if (!rotRect) fail("undefined rectangle macro");
+            std::istringstream value(match[4].str());
+            value.imbue(std::locale::classic());
+            if (!(value>>rotation) || rotation< -360 || rotation>360) fail("invalid rotation");
+            // Reuse rectangle decoding for dimensions and unit conversion.
+            line="%ADD"+match[1].str()+"R,"+match[2].str()+"X"+match[3].str()+"*%";
+        }
         if (std::regex_match(line,match,define)) {
             const unsigned id=std::stoul(match[1]);
             if (apertures.count(id)) fail("redefined aperture");
             decode();
             auto &ap=apertures[id];
+            ap.rotation=rotation;
             ap.owner.reset(parser.GetAperature(id));
             if (!ap.owner) fail("missing aperture definition");
             ap.kind=match[2]=="C" ? Mark::Circle : match[2]=="R" ? Mark::Rectangle : Mark::Obround;
