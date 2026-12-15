@@ -5,6 +5,13 @@
 #include <stdexcept>
 
 int main() {
+    try {
+        CGerberParser legacy;
+        legacy.Parse("G04 unfinished");
+        return 3;
+    } catch (const char *why) {
+        if (std::string(why)!="Unterminated G04 comment") return 4;
+    }
     const std::string header="%FSLAX46Y46*%\n%MOMM*%\n%ADD10O,1.2X1.8*%\nD10*\n";
     const std::string region="G36*\nX0Y0D02*\nX1Y0D01*\nX1Y1D01*\nX0Y0D01*\nG37*\n";
     auto marks=ReadGerberArtwork(header+"X1000000Y-2000000D03*\n%LPC*%\n"+region+"M02*\n");
