@@ -1,10 +1,48 @@
 #include <gerberparser/GerberArtwork.h>
 #include <gerberparser/GerberParser.h>
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 #include <stdexcept>
 
-int main() {
+static bool drills() {
+    const std::string header="M48\r\n; example\r\nFMAT,2\r\nINCH\r\nT01C0.0236\r\n%\r\nG90\nG05\nT1\n";
+    const std::string slot="G00X5.5083Y-4.4164\nM15\nG01X5.5083Y-4.44\nM16\nG05\n";
+    const auto a=ReadDrillArtwork(header+"X1.0Y-2.0\n"+slot+"T0\nM30");
+    if (a.size()!=2 || a[0].slot || !a[1].slot || a[1].tool!=1 ||
+        std::abs(a[0].start.y+50.8)>1e-9 || std::abs(a[1].diameter-0.59944)>1e-9 ||
+        std::abs(a[1].start.y+4.4164*25.4)>1e-9 || std::abs(a[1].end.y+4.44*25.4)>1e-9)
+        return false;
+    const auto b=ReadDrillArtwork("M48\nMETRIC\nT01C0.300000\n%\nG05\nT01\nX0.000000Y1.000000\nM30\n");
+    if (b.size()!=1 || b[0].start.y!=1 || std::abs(b[0].diameter-.3)>1e-9) return false;
+    for (auto bad : {"T0\nX0.0Y0.0","T2","G91","X0Y1","G00X1.0Y2.0\nM15\nG01X1.0Y2.0\nM16\nG05",
+                     "G00X1.0Y2.0\nM15\nG01X1.0Y3.0","G00X1.0Y2.0\nM15\nG02X1.0Y3.0","M30\nT1"}) {
+        try { ReadDrillArtwork(header+"X0.0Y1.0\n"+bad+"\nM30"); return false; }
+        catch (const std::invalid_argument &) {}
+    }
+    return true;
+}
+
+int main(int argc, char **argv) {
+    if (!drills()) return 5;
+    if (argc==6) {
+        for (int i=1;i<=5;++i) {
+            std::ifstream file(argv[i],std::ios::binary);
+            if (!file) return 6;
+            const std::string s((std::istreambuf_iterator<char>(file)),{});
+            if (i<=3) {
+                const unsigned expected[]={8,4085,2356};
+                if (ReadGerberArtwork(s).size()!=expected[i-1]) return 7;
+            } else {
+                auto marks=ReadDrillArtwork(s);
+                unsigned slots=0;
+                for (auto &m:marks) slots+=m.slot;
+                if (slots!=(i==4?4u:0u) || marks.size()-slots!=(i==4?157u:4u)) return 8;
+            }
+        }
+        std::cout<<"DevKit: 8 profile, 4085 top, 2356 bottom, 157 plated hits, 4 slots, 4 non-plated hits\n";
+    } else if (argc!=1) return 9;
     try {
         CGerberParser legacy;
         legacy.Parse("G04 unfinished");

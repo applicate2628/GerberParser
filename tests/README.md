@@ -27,3 +27,30 @@ untracked `Composite.cpp` and `Composite.h` files.
 This is a bounded regression for G04 truncation, not full Gerber grammar,
 renderer, memory-ownership, sanitizer or platform qualification. No automated
 workflow is added or required.
+
+## Installed artwork consumer on Wave
+
+Use the [existing port recipe and Windows toolchain](https://github.com/applicate2628/NablaPCB/blob/81e04e0c6bd7b227a2882dd6201b9debf641cebb/docs/qualification/RHI_GERBER_WAVE_20261215.md#build)
+with this PR as the GerberParser source. The port globs the root C++ files.
+Set `$dir` to the [DevKit Rev.D Gerbers directory](https://github.com/applicate2628/NablaPCB/tree/361bc88159cd3eee9fba4fe310280a946a2e54fd/docs/manufacturing-reference-fixtures/devkit-lipo-revd/HARDWARE/ESP32-DevKit-LiPo-Rev.D/Gerbers).
+Run from an x64 developer shell, with this checkout in gp.
+
+```powershell
+clang-cl /EHsc /std:c++17 /I sdk/gp/include gp/tests/artwork.cpp sdk/gp/lib/gerberparser.lib /MD /Fe:artwork.exe
+if ($LASTEXITCODE) { throw 'compile failed' }
+$p = Join-Path $dir 'ESP32-DevKit-Lipo_Rev_D-'
+$files = 'Edge_Cuts.gbr','F_Cu.gbr','B_Cu.gbr','PTH.drl','NPTH.drl' | ForEach-Object { $p + $_ }
+.\artwork.exe @files
+if ($LASTEXITCODE) { throw 'artwork regression' }
+```
+
+Wave, 2026-12-15. Before this change, CDrillsParser::Parse rejected PTH
+with "Mode not supported" and NPTH with "Tool not defined". The legacy
+render API remains unchanged. ReadDrillArtwork returns value objects using
+CInputStream for unit and coordinate conversion. The installed consumer
+exited 0 with 8 profile marks, 4085 top and 2356 bottom operations,
+157 round PTH positions plus four straight slots and four NPTH positions.
+Tests include diameter, signed endpoints, metric and inch units, tool reset,
+invalid motion and truncated slots. Plating here is the fixture designation.
+Only explicit decimal XY records and single straight G00/M15/G01/M16/G05
+slots are covered. No project mapping or fabrication acceptance is implied.
