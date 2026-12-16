@@ -18,7 +18,7 @@ CGerberCommand::CGerberCommand(CGerberState* pState)
 CGerberCommand::~CGerberCommand()
 {
 }
-CGerberCommand* CGerberCommand::Create(CGerberParser* pParser, CGerberState* pState)
+CGerberCommand* CGerberCommand::Create(CGerberParser* pParser, CGerberState* pState, GerberCoordinates* coordinates)
 {
 	CInputStream* pStream = pParser->Stream();
 	unsigned int nCode = 0;
@@ -56,6 +56,10 @@ CGerberCommand* CGerberCommand::Create(CGerberParser* pParser, CGerberState* pSt
 					std::string strComment;
 					while (ch != '*')
 					{
+						if (pStream->AtEOF())
+						{
+							throw "Unterminated G04 comment";
+						}
 						ch = pStream->GetChar();
 						if (ch != '*')
 						{
@@ -99,6 +103,15 @@ CGerberCommand* CGerberCommand::Create(CGerberParser* pParser, CGerberState* pSt
 			// Get Code number at least 2 digits and no more than 10
 			nCode = pStream->GetInt();
 			pStream->SkipToEndBlock();
+			// A streaming consumer can take the decoded coordinates without
+			// constructing an owning command graph or invoking DXF rendering.
+			if (coordinates && nCode >= 1 && nCode <= 3)
+			{
+				coordinates->operation = nCode;
+				coordinates->x = X;
+				coordinates->y = Y;
+				return nullptr;
+			}
 			// Act on code
 			switch (nCode)
 			{

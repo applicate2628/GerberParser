@@ -11,6 +11,7 @@ class CGerberAperature :
 protected:
 	std::vector<double> m_vecArgs;
 public:
+	const std::vector<double>& Arguments() const { return m_vecArgs; }
 	CGerberAperature();
 	virtual ~CGerberAperature();
 	static CGerberAperature* Create(const char* pszName, CGerberParser* pParser);

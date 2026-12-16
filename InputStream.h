@@ -13,6 +13,7 @@ public:
 	CInputStream();
 	~CInputStream();
 	void Set(const char* pszText);
+	void SetRecord(const char* text) { Set(text); m_nChar = 0; }
 	const char PeekChar();
 	const char GetChar();
 	double GetSignedDouble();
