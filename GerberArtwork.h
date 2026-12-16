@@ -12,6 +12,8 @@ struct GerberMark {
     double width, height;
     std::vector<Point> points;
     double rotation_degrees{}; // Counterclockwise around the rectangle centre.
+    // One explicit .N value in UTF-8. Missing, empty, N/C or multiple nets give an empty string.
+    std::string netName{};
 };
 
 // Strict subset. Throws std::invalid_argument with line number on invalid or

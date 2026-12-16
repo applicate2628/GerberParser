@@ -6,6 +6,58 @@
 #include <sstream>
 #include <stdexcept>
 
+namespace {
+// A literal comma separates names. Decode escapes only after identifying delimiters.
+bool readObjectNet(const std::string &fields, std::string &name)
+{
+    name.clear();
+    bool multiple=false;
+    for (std::size_t i=0;i<fields.size();) {
+        unsigned c=static_cast<unsigned char>(fields[i++]);
+        if (c==',') { multiple=true; continue; }
+        if (c=='\\') {
+            if (i==fields.size()) return false;
+            const auto kind=fields[i++];
+            const unsigned digits=kind=='u' ? 4 : kind=='U' ? 8 : 0;
+            if (!digits || fields.size()-i<digits) return false;
+            c=0;
+            for (unsigned n=0;n<digits;++n) {
+                const char h=fields[i++];
+                c<<=4;
+                if (h>='0' && h<='9') c+=h-'0';
+                else if (h>='A' && h<='F') c+=h-'A'+10;
+                else if (h>='a' && h<='f') c+=h-'a'+10;
+                else return false;
+            }
+        } else if (c>=0x80) {
+            // Never let ill-formed UTF-8 collapse distinct labels into a replacement character.
+            if (c<0xC2 || c>0xF4) return false;
+            const unsigned count=c<0xE0 ? 1 : c<0xF0 ? 2 : 3;
+            if (fields.size()-i<count) return false;
+            c&=0x3F>>count;
+            for (unsigned n=0;n<count;++n) {
+                const auto next=static_cast<unsigned char>(fields[i++]);
+                if ((next&0xC0)!=0x80) return false;
+                c=(c<<6)|(next&0x3F);
+            }
+            if ((count==2 && c<0x800) || (count==3 && c<0x10000)) return false;
+        }
+        if (c<0x20 || (c>=0x7F && c<=0x9F) || (c>=0xD800 && c<=0xDFFF) ||
+            c==0xFEFF || c>0x10FFFF) return false;
+        if (c<=0x7F) name.push_back(static_cast<char>(c));
+        else {
+            const unsigned count=c<0x800 ? 1 : c<0x10000 ? 2 : 3;
+            const unsigned prefix=count==1 ? 0xC0 : count==2 ? 0xE0 : 0xF0;
+            name.push_back(static_cast<char>(prefix | (c>>(6*count))));
+            for (unsigned n=count;n>0;--n)
+                name.push_back(static_cast<char>(0x80 | ((c>>(6*(n-1)))&0x3F)));
+        }
+    }
+    if (multiple || name=="N/C" || name.find_first_not_of(' ')==std::string::npos) name.clear();
+    return true;
+}
+}
+
 std::vector<GerberMark> ReadGerberArtwork(const std::string &source)
 {
     using Mark = GerberMark;
@@ -32,7 +84,7 @@ std::vector<GerberMark> ReadGerberArtwork(const std::string &source)
     int digits=0;
     unsigned tool=0, number=0;
     std::istringstream input(source);
-    std::string line;
+    std::string line, netName;
     auto fail = [&](const std::string &why) {
         throw std::invalid_argument("Gerber line " + std::to_string(number) + ": " + why);
     };
@@ -54,19 +106,35 @@ std::vector<GerberMark> ReadGerberArtwork(const std::string &source)
         if (line.compare(0,3,"G04")==0) {
             if (line.find('*')!=line.size()-1 || line.find("TF.FilePolarity,Negative")!=std::string::npos)
                 fail("invalid comment or negative file polarity");
-            continue;
+            // KiCad can use structured comments for the same object attributes.
+            // Ordinary comments, including text that merely mentions TO.N, stay inert.
+            if (line.compare(0,8,"G04 #@! ")!=0 ||
+                (line.compare(8,4,"TO.N")!=0 && line.compare(8,2,"TD")!=0)) continue;
+            line="%"+line.substr(8)+"%";
         }
-        // Attributes are metadata. Reject unknown functions that may change exposure.
+        // Object attributes survive tool changes and apply to each complete object.
         if (line.compare(0,2,"%T")==0) {
             if (line.size()<5 || line.find('*')!=line.size()-2 ||
                 line.find('%',1)!=line.size()-1) fail("invalid X2 record");
-            if (line=="%TF.FilePolarity,Positive*%" || line=="%TD*%" ||
-                line.compare(0,4,"%TD.")==0) continue;
+            const bool setNet=line.compare(0,6,"%TO.N,")==0;
+            if (setNet || line=="%TD*%" || line=="%TD.N*%" || line=="%TO.N*%") {
+                if (region) fail("net attribute inside region");
+                if (!setNet) netName.clear();
+                else if (!readObjectNet(line.substr(6,line.size()-8),netName))
+                    fail("invalid X2 net name");
+                continue;
+            }
+            if (line.compare(0,4,"%TD.")==0) {
+                if (line.size()==6 || line.find_first_of(", \t\r\\")!=std::string::npos)
+                    fail("invalid X2 attribute deletion");
+                continue;
+            }
+            if (line=="%TF.FilePolarity,Positive*%") continue;
             const auto key=line.substr(0,line.find(','));
             if (key=="%TF.GenerationSoftware" || key=="%TF.CreationDate" ||
                 key=="%TF.SameCoordinates" || key=="%TF.ProjectId" ||
                 key=="%TF.FileFunction" || key=="%TA.AperFunction" ||
-                key=="%TO.P" || key=="%TO.N" || key=="%TO.C") continue;
+                key=="%TO.P" || key=="%TO.C") continue;
             fail("unsupported X2 attribute or polarity");
         }
         std::smatch match;
@@ -93,7 +161,7 @@ std::vector<GerberMark> ReadGerberArtwork(const std::string &source)
         if (line=="G37*") {
             if (!region || contour.size()<4 || contour.front().x!=contour.back().x ||
                 contour.front().y!=contour.back().y) fail("expected one closed contour");
-            marks.push_back({Mark::Region,state.GetDark(),0,0,std::move(contour)});
+            marks.push_back({Mark::Region,state.GetDark(),0,0,std::move(contour),0,netName});
             contour.clear();
             region=false;
             continue;
@@ -113,9 +181,9 @@ std::vector<GerberMark> ReadGerberArtwork(const std::string &source)
                 const auto &args=ap.owner->Arguments();
                 if (op.operation==1) {
                     if (ap.kind!=Mark::Circle) fail("unsupported stroke aperture");
-                    marks.push_back({Mark::Stroke,state.GetDark(),args[0],args[0],{current,end}});
+                    marks.push_back({Mark::Stroke,state.GetDark(),args[0],args[0],{current,end},0,netName});
                 } else if (op.operation==3) {
-                    marks.push_back({ap.kind,state.GetDark(),args[0],args.back(),{end},ap.rotation});
+                    marks.push_back({ap.kind,state.GetDark(),args[0],args.back(),{end},ap.rotation,netName});
                 } else fail("missing operation");
             }
             current=end;

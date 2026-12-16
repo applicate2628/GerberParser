@@ -24,8 +24,36 @@ static bool drills() {
     return true;
 }
 
+static bool objectNets() {
+    const std::string header="%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.2*%\nD10*\n";
+    const auto marks=ReadGerberArtwork(header+
+        "%TO.N,A\\u005CB\\u002C1*%\n%TO.P,R1,1*%\nX1Y1D03*\n%TD.P*%\nX2Y2D01*\n"
+        "%TO.N,\\u042F\\U0001F600*%\n%TD.AperFunction*%\n"
+        "G36*\nX0Y0D02*\nX1Y0D01*\nX1Y1D01*\nX0Y0D01*\nG37*\n"
+        "%TD.N*%\nX3Y3D03*\n%TO.N,B*%\nX4Y4D03*\n%TD*%\nX5Y5D03*\nM02*\n");
+    if (marks.size()!=6 || marks[0].netName!="A\\B,1" || marks[1].netName!=marks[0].netName ||
+        marks[2].netName!="\xD0\xAF\xF0\x9F\x98\x80" || !marks[3].netName.empty() ||
+        marks[4].netName!="B" || !marks[5].netName.empty()) return false;
+    const auto named=header+"%TO.N,A*%\nX0Y0D03*\n";
+    for (auto reset:{"%TO.N,*%", "%TO.N*%", "%TO.N,N/C*%", "%TO.N,N\\u002FC*%", "%TO.N,A,B*%",
+                     "G04 #@! TD*", "G04 #@! TD.N*"}) {
+        const auto pair=ReadGerberArtwork(named+reset+"\nX1Y1D03*\nM02*\n");
+        if (pair.size()!=2 || pair[0].netName!="A" || !pair[1].netName.empty()) return false;
+    }
+    const auto legacy=ReadGerberArtwork(header+"G04 #@! TO.N, \xD0\xAF *\nG04 TD*\nX1Y1D03*\nM02*\n");
+    if (legacy.size()!=1 || legacy[0].netName!=" \xD0\xAF ") return false;
+    for (auto bad:{"%TO.N,\\u12*%", "%TO.N,\\uD800*%", "%TO.N,\\U00110000*%", "%TO.N,\\u0G00*%",
+                  "%TO.N,\\u0000*%", "%TO.N,\\uFEFF*%", "%TO.N,\xE0\x80\x80*%", "%TD.N,A*%",
+                  "G36*\nX0Y0D02*\n%TO.N,B*%\nX1Y0D01*\nX1Y1D01*\nX0Y0D01*\nG37*"}) {
+        try { ReadGerberArtwork(named+bad+"\nX1Y1D03*\nM02*\n"); return false; }
+        catch (const std::invalid_argument &) {}
+    }
+    return true;
+}
+
 int main(int argc, char **argv) {
     if (!drills()) return 5;
+    if (!objectNets()) return 12;
     if (argc==6) {
         for (int i=1;i<=5;++i) {
             std::ifstream file(argv[i],std::ios::binary);

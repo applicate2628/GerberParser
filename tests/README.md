@@ -67,4 +67,19 @@ also ran through the [NablaPCB import test](https://github.com/applicate2628/Nab
 on Wave. The four copper images yielded 4,479, 1,058, 669 and 4,251 operations.
 These inputs use positive polarity, one X2 record per line and a centred,
 dark RotRect macro comprising one primitive 21. General macro expressions,
-negative images and electrical reconstruction from attributes remain unsupported.
+negative images and inference from proximity remain unsupported.
+
+## Single X2 object net
+
+Rebuild the library and all consumers together. The trailing UTF-8
+`GerberMark::netName` changes the layout of the mark. The artwork test
+exercises the lifetime of `TO.N` across drawing commands and tool switches,
+targeted and global deletion, structured KiCad comments, escaped delimiters,
+Unicode and malformed input. An empty name represents an absent, blank,
+multiple or `N/C` label. A mark alone never connects a drill to a net.
+
+On the four positive P4 copper images the importer retained 10,420 of 10,457
+objects with a single label (4,470 / 1,048 / 656 / 4,246). Six marks carry
+`N/C`, another 31 have no name. There are 302 distinct names. The product
+tests exercise opt-in assignment and restoration of one trace with the
+other 301 nets unchanged.
